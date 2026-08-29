@@ -1,8 +1,8 @@
 """core/providers.py — the DeepEval calls, isolated from Streamlit so they're safe in a worker
 thread. Groq plays both roles: the judge for every metric, and the "model under test" for
 RAG/Agent/Multiturn generation. Every run_*() call is scoped to one test case — no fan-out —
-keeping calls well under Groq's free-tier rate limits (30 RPM / 12K TPM per account for
-llama-3.3-70b-versatile — see console.groq.com/docs/rate-limits).
+keeping calls well under Groq's free-tier rate limits (30 RPM / 8K TPM per account for
+openai/gpt-oss-120b — see console.groq.com/docs/rate-limits).
 
 With one GROQ_API_KEY, judge and generation calls share that one account's limits. With a
 second GROQ_API_KEY_2 (a different Groq account), judge calls stay on the first key and
@@ -108,7 +108,7 @@ _patch_dag_tasknode_output_leniency()
 
 def _build_judge():
     """The default judge for every metric except the 4 trace-based agent metrics (see
-    _build_trace_judge). Uses GROQ_MODEL (llama-3.3-70b-versatile) -- the same model this app
+    _build_trace_judge). Uses GROQ_MODEL (openai/gpt-oss-120b) -- the same model this app
     already relies on for generation -- because several metrics send long, structured-output-
     heavy prompts (e.g. Argument Correctness's few-shot example, DAG's TaskNode extracting a
     Union[str, list[str], dict[str,str]]-typed output) where GROQ_JUDGE_MODEL (a smaller model)
@@ -127,10 +127,12 @@ def _build_trace_judge():
     """Judge for the 4 trace-based agent metrics only (Step Efficiency, Plan Adherence, Plan
     Quality, Task Completion). Each makes 2-3 internal extract-then-score LLM calls with verbose
     prompts, so a single fully-scored agent run is realistically ~12-13 judge calls -- across a
-    batch of several runs that can exceed GROQ_MODEL's 12K TPM cap. GROQ_JUDGE_MODEL currently
+    batch of several runs that can exceed GROQ_MODEL's 8K TPM cap. GROQ_JUDGE_MODEL currently
     equals GROQ_MODEL (see core/config.py) since the higher-TPM model this used to point at was
-    decommissioned by Groq with no better-suited free-tier replacement available; kept as a
-    separate constant/function so swapping in a higher-TPM model later is a one-line change.
+    decommissioned by Groq, and the model that later replaced GROQ_MODEL itself was subsequently
+    moved behind Enterprise-only access too -- no better-suited free-tier replacement is
+    currently available; kept as a separate constant/function so swapping in a higher-TPM model
+    later is a one-line change.
     """
     from deepeval.models import LocalModel
     return LocalModel(model=GROQ_JUDGE_MODEL, api_key=os.environ.get("GROQ_API_KEY"),
@@ -408,7 +410,9 @@ def run_rag_evaluation(
 #   <function=search_docs {"query": "..."}</function>   (no ">" closing the opening pseudo-tag)
 #   <function>search_docs{"query": "..."}</function>    (a real tag, name+args as its "content")
 # Matches either shape so both the 400 'tool_use_failed' recovery path below and the final-reply
-# cleanup in run_agent_turn can strip it out wherever it shows up.
+# cleanup in run_agent_turn can strip it out wherever it shows up. Observed with the app's
+# original Llama-family GROQ_MODEL; kept as a defensive fallback for the current GROQ_MODEL
+# (openai/gpt-oss-120b) too, since it's a no-op if that model never produces this shape.
 _FUNCTION_TAG_RE = re.compile(r"<function[=>]\s*\w*\s*\{.*?\}\s*</function>", re.DOTALL)
 
 

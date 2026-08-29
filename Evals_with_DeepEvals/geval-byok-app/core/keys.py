@@ -1,8 +1,8 @@
 """core/keys.py — BYOK key handling: a provider registry + resolution + validation + gating.
 
 Groq is the only provider now — it's both the judge for every metric and the "model under
-test" for RAG/Agent/Multiturn. A single Groq account's free-tier limits (30 RPM / 12K TPM for
-llama-3.3-70b-versatile — see console.groq.com/docs/rate-limits) are shared across every call a
+test" for RAG/Agent/Multiturn. A single Groq account's free-tier limits (30 RPM / 8K TPM for
+openai/gpt-oss-120b — see console.groq.com/docs/rate-limits) are shared across every call a
 click makes, since Groq's limits are org-level, not per-key. `GROQ_API_KEY` (required) covers
 everything on its own. `GROQ_API_KEY_2` (optional) is a second key from a *different* Groq
 account: when present, judge calls use the first key and generation calls use the second, so

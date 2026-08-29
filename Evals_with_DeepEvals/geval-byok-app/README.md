@@ -37,20 +37,17 @@ Community Cloud link — no author keys shipped.
 
 Groq plays both roles in this app: it's the **judge** for every metric (via DeepEval's
 `LocalModel` pointed at Groq's OpenAI-compatible endpoint) and the **model under test** that
-generates the RAG answer / agent trace / bonus conversation turn — but *not the same model* for
-both, and not even the same judge model for every metric. Generation uses
-`llama-3.3-70b-versatile` (30 RPM / 12K TPM). Most judge calls use
-`meta-llama/llama-4-scout-17b-16e-instruct` (30 RPM / **30K TPM**) instead: several agent metrics
-(Step Efficiency, Plan Adherence, Plan Quality, Task Completion) each make 2-3 internal LLM calls
-apiece with verbose prompts, so a single fully-scored agent run is realistically ~12-13 judge
-calls, not 6 — Scout's extra TPM headroom matters a lot there. **Argument Correctness is the one
-exception** — it's judged with `llama-3.3-70b-versatile` instead. Its prompt is the most complex
-one any metric here sends (a multi-tool-call few-shot example in raw Python-repr syntax, dense
-with nested braces, right before a strict JSON-only instruction), and DeepEval extracts the
-judge's JSON with a naive first-`{`-to-last-`}` scan rather than a real parser — so a smaller
-model adding any stray commentary around its answer breaks extraction (`DeepEvalError:
-Evaluation LLM outputted an invalid JSON`). Argument Correctness only makes 1-2 calls per run,
-so TPM isn't the constraint there that it is for the trace-based metrics; reliability wins.
+generates the RAG answer / agent trace / bonus conversation turn. Both roles currently share one
+model, `openai/gpt-oss-120b` (30 RPM / 8K TPM) — the largest model still on Groq's
+free/developer tier with reliable tool-calling and structured-output/JSON adherence. This app
+used to split judge duty across two models (`meta-llama/llama-4-scout-17b-16e-instruct` for the
+trace-heavy agent metrics' extra TPM headroom, `llama-3.3-70b-versatile` elsewhere for its
+stronger JSON reliability on complex prompts like Argument Correctness's multi-tool-call
+few-shot example), but Groq decommissioned Scout and then moved `llama-3.3-70b-versatile` (and
+`llama-3.1-8b-instant`) behind Enterprise-only access — both now 404 with `model_not_found` on a
+free/developer key. `openai/gpt-oss-20b` shares the exact same 8K TPM cap as `gpt-oss-120b` on
+the free tier, so splitting no longer buys any TPM headroom; both judge roles share the larger
+model until Groq ships a better-suited free-tier option (see `core/config.py`).
 Groq's free-tier rate limits are applied **per account, not per key** (see
 [console.groq.com/docs/rate-limits](https://console.groq.com/docs/rate-limits)), so judge calls
 and generation calls sharing one key share one limit regardless of which model each is calling.
@@ -96,13 +93,13 @@ up, since each of its 4 trace-based metrics does 2-3 internal LLM calls, not 1:
 | Agent Evals | ~2 generation calls per turn (Interact tab); **~12-13 judge calls per saved run** (Tool/Argument Correctness are 0-2 calls each; Step Efficiency 2, Plan Adherence 3, Plan Quality 3, Task Completion 2), all at once per click in the Evaluation tab — 4 runs batched is ~50 calls |
 | Multiturn Evals | 7 judge calls (+ 1 optional generation call for the bonus reply button) |
 
-Two things soften this: the judge runs on `meta-llama/llama-4-scout-17b-16e-instruct` specifically
-for its 30K TPM headroom (see "Keys" above), and `_measure_metrics`/`run_agent_batch_evaluation`
-add small pacing gaps between calls so a batch spreads across more of Groq's rolling per-minute
-window instead of bursting into one. DeepEval's `LocalModel` and Groq's own SDK also both retry
-transient 429s with backoff automatically. None of that raises the total token budget, though —
-for a big batch (auto-run all scenarios, then evaluate all of them), a second key still helps
-most, since it moves generation calls to a separate account's pool entirely.
+One thing softens this: `_measure_metrics`/`run_agent_batch_evaluation` add small pacing gaps
+between calls so a batch spreads across more of Groq's rolling per-minute window instead of
+bursting into one. DeepEval's `LocalModel` and Groq's own SDK also both retry transient 429s with
+backoff automatically. Neither raises the total token budget, though, and judge and generation
+now share one model's 8K TPM cap (see "Keys" above — no more Scout headroom to lean on). For a
+big batch (auto-run all scenarios, then evaluate all of them), a second key still helps most,
+since it moves generation calls to a separate account's pool entirely.
 
 ## Layout
 
